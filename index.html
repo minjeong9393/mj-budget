@@ -1658,7 +1658,10 @@ function xlBuild(book) {
       var handler = ACT[act];
       if (handler) { handler(node); return; }
     }
-    if (t && t.closest && t.closest('[data-overlay]')) closeModal();
+    /* 시트(.sheet)는 어두운 바탕([data-overlay]) 안에 들어 있다 —
+     * 시트 안쪽 입력칸을 눌렀을 때까지 닫으면 글자를 적을 수 없으므로,
+     * 바탕(시트 바깥)을 눌렀을 때만 닫는다. */
+    if (t && t.closest && t.closest('[data-overlay]') && !t.closest('.sheet')) closeModal();
   });
 
   var ACT = {
