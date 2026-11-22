@@ -382,12 +382,338 @@ svg { display: block; }
 <div id="modalroot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script>
+(function () {
+/* ------------------------------------------------------------------ *
+ *  xlsx.js — 진짜 .xlsx(Office Open XML) 통합 문서를 만드는 최소 구현
+ *
+ *  외부 라이브러리·CDN 을 쓰지 않고 ZIP(무압축) + XML 을 직접 만든다.
+ *  그래서 인터넷이 끊긴 오프라인 PWA 에서도 그대로 동작한다.
+ *
+ *  사용법
+ *    var bytes = xlBuild({
+ *      title: '앱 이름',
+ *      sheets: [{ name: '공모주 내역', cols: [12, 12, 10], rows: [[...], ...], filter: true }]
+ *    });
+ *    // bytes = Uint8Array → new Blob([bytes], { type: XL_MIME })
+ *
+ *  cell = null | '' (빈칸) | 숫자 | 문자열 | { v: 값, s: 스타일번호 }
+ *  스타일 번호(XL_STYLE)
+ *    0 base  기본(맑은 고딕 10)
+ *    1 num   숫자 #,##0
+ *    2 pct   퍼센트 0.00%   (0.1234 → 12.34%)
+ *    3 head  머리글(흰 글씨·남색 바탕·가운데)
+ *    4 total 합계(굵게·연한 바탕·위 테두리·#,##0)
+ *    5 note  작은 회색 글씨
+ *    6 dec   소수 한 자리 #,##0.0
+ *    7 title 제목(굵은 13pt)
+ * ------------------------------------------------------------------ */
+
+var XL_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+var XL_STYLE = { base: 0, num: 1, pct: 2, head: 3, total: 4, note: 5, dec: 6, title: 7 };
+
+var XL_CRC = null;
+function xlCrcTable() {
+  if (XL_CRC) return XL_CRC;
+  var t = new Array(256);
+  for (var n = 0; n < 256; n++) {
+    var c = n;
+    for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  XL_CRC = t;
+  return t;
+}
+function xlCrc32(bytes) {
+  var t = xlCrcTable();
+  var c = 0xFFFFFFFF;
+  for (var i = 0; i < bytes.length; i++) c = t[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function xlUtf8(str) {
+  var s = String(str);
+  var out = [];
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 63));
+    else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+      var c2 = s.charCodeAt(i + 1);
+      var cp = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
+      out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+      i++;
+    } else out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return new Uint8Array(out);
+}
+
+/* ZIP (무압축 store) — .xlsx 는 ZIP 컨테이너면 된다 (압축은 생략해 계산을 줄인다) */
+function xlZip(files) {
+  var parts = [], central = [], offset = 0;
+  files.forEach(function (f) {
+    var name = xlUtf8(f.name);
+    var data = f.data instanceof Uint8Array ? f.data : xlUtf8(f.data);
+    var crc = xlCrc32(data);
+
+    var lh = new Uint8Array(30 + name.length);
+    var dv = new DataView(lh.buffer);
+    dv.setUint32(0, 0x04034B50, true);
+    dv.setUint16(4, 20, true);        // version needed
+    dv.setUint16(6, 0x0800, true);    // 파일 이름 UTF-8
+    dv.setUint16(8, 0, true);         // store (무압축)
+    dv.setUint16(10, 0, true);        // time 00:00
+    dv.setUint16(12, 0x21, true);     // date = ZIP 기준일(1980년 1월 1일)
+    dv.setUint32(14, crc, true);
+    dv.setUint32(18, data.length, true);
+    dv.setUint32(22, data.length, true);
+    dv.setUint16(26, name.length, true);
+    dv.setUint16(28, 0, true);
+    lh.set(name, 30);
+
+    var ce = new Uint8Array(46 + name.length);
+    var dv2 = new DataView(ce.buffer);
+    dv2.setUint32(0, 0x02014B50, true);
+    dv2.setUint16(4, 20, true);       // made by
+    dv2.setUint16(6, 20, true);       // needed
+    dv2.setUint16(8, 0x0800, true);
+    dv2.setUint16(10, 0, true);
+    dv2.setUint16(12, 0, true);
+    dv2.setUint16(14, 0x21, true);
+    dv2.setUint32(16, crc, true);
+    dv2.setUint32(20, data.length, true);
+    dv2.setUint32(24, data.length, true);
+    dv2.setUint16(28, name.length, true);
+    dv2.setUint16(30, 0, true);
+    dv2.setUint16(32, 0, true);
+    dv2.setUint16(34, 0, true);
+    dv2.setUint16(36, 0, true);
+    dv2.setUint32(38, 0, true);
+    dv2.setUint32(42, offset, true);
+    ce.set(name, 46);
+
+    parts.push(lh, data);
+    central.push(ce);
+    offset += lh.length + data.length;
+  });
+
+  var cdSize = central.reduce(function (a, c) { return a + c.length; }, 0);
+  var end = new Uint8Array(22);
+  var dve = new DataView(end.buffer);
+  dve.setUint32(0, 0x06054B50, true);
+  dve.setUint16(4, 0, true);
+  dve.setUint16(6, 0, true);
+  dve.setUint16(8, files.length, true);
+  dve.setUint16(10, files.length, true);
+  dve.setUint32(12, cdSize, true);
+  dve.setUint32(16, offset, true);
+  dve.setUint16(20, 0, true);
+
+  var total = offset + cdSize + end.length;
+  var out = new Uint8Array(total);
+  var p = 0;
+  parts.forEach(function (b) { out.set(b, p); p += b.length; });
+  central.forEach(function (b) { out.set(b, p); p += b.length; });
+  out.set(end, p);
+  return out;
+}
+
+function xlEsc(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    // OOXML 에서 쓸 수 없는 제어문자는 지운다
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+}
+function xlCol(n) {
+  var s = '';
+  while (n > 0) {
+    var m = (n - 1) % 26;
+    s = String.fromCharCode(65 + m) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+function xlCellXml(cell, ref) {
+  if (cell === null || cell === undefined || cell === '') return '';
+  var style = 0;
+  var v = cell;
+  if (typeof cell === 'object') { style = cell.s || 0; v = cell.v; }
+  if (v === null || v === undefined || v === '') return '';
+  if (typeof v === 'number' && isFinite(v)) {
+    return '<c r="' + ref + '" s="' + style + '"><v>' + v + '</v></c>';
+  }
+  var txt = String(v);
+  if (!txt) return '';
+  return '<c r="' + ref + '" s="' + style + '" t="inlineStr"><is><t xml:space="preserve">' + xlEsc(txt) + '</t></is></c>';
+}
+function xlSheetName(name, used) {
+  var base = String(name || 'Sheet').replace(/[\[\]:*?\/\\]/g, ' ').trim().slice(0, 31) || 'Sheet';
+  var out = base, i = 2;
+  while (used[out]) { out = (base.slice(0, 28) + ' ' + i).slice(0, 31); i++; }
+  used[out] = 1;
+  return out;
+}
+function xlSheetXml(sheet) {
+  var rows = sheet.rows || [];
+  var maxCol = 1;
+  rows.forEach(function (r) { var n = (r && r.length) || 0; if (n > maxCol) maxCol = n; });
+  var cols = '';
+  if (sheet.cols && sheet.cols.length) {
+    cols = '<cols>' + sheet.cols.map(function (w, i) {
+      return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
+    }).join('') + '</cols>';
+  }
+  var body = rows.map(function (row, ri) {
+    var r = ri + 1;
+    var cells = Array.prototype.map.call(row || [], function (c, ci) { return xlCellXml(c, xlCol(ci + 1) + r); }).join('');
+    var ht = (row && row.h) ? ' ht="' + row.h + '" customHeight="1"' : '';
+    return '<row r="' + r + '"' + ht + '>' + cells + '</row>';
+  }).join('');
+  var view = sheet.freeze === false
+    ? '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
+    : '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
+  /* filter: true = 모든 행, 숫자 = 그 행까지만(머리글 + 자료) — 합계 줄은 거르지 않는다 */
+  var fRows = sheet.filter === true ? rows.length : (typeof sheet.filter === 'number' ? sheet.filter : 0);
+  var filter = fRows > 1
+    ? '<autoFilter ref="A1:' + xlCol(maxCol) + fRows + '"/>'
+    : '';
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<dimension ref="A1:' + xlCol(maxCol) + Math.max(1, rows.length) + '"/>' +
+    view +
+    '<sheetFormatPr defaultRowHeight="16"/>' +
+    cols +
+    '<sheetData>' + body + '</sheetData>' +
+    filter +
+    '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>' +
+    '</worksheet>';
+}
+
+var XL_STYLES_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+  '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+  '<numFmts count="3">' +
+  '<numFmt numFmtId="164" formatCode="#,##0"/>' +
+  '<numFmt numFmtId="165" formatCode="0.00%"/>' +
+  '<numFmt numFmtId="166" formatCode="#,##0.0"/>' +
+  '</numFmts>' +
+  '<fonts count="5">' +
+  '<font><sz val="10"/><name val="맑은 고딕"/><family val="2"/></font>' +
+  '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/><family val="2"/></font>' +
+  '<font><b/><sz val="10"/><name val="맑은 고딕"/><family val="2"/></font>' +
+  '<font><sz val="9"/><color rgb="FF6B7280"/><name val="맑은 고딕"/><family val="2"/></font>' +
+  '<font><b/><sz val="13"/><color rgb="FF2C3E66"/><name val="맑은 고딕"/><family val="2"/></font>' +
+  '</fonts>' +
+  '<fills count="4">' +
+  '<fill><patternFill patternType="none"/></fill>' +
+  '<fill><patternFill patternType="gray125"/></fill>' +
+  '<fill><patternFill patternType="solid"><fgColor rgb="FF2C3E66"/><bgColor indexed="64"/></patternFill></fill>' +
+  '<fill><patternFill patternType="solid"><fgColor rgb="FFEEF2F8"/><bgColor indexed="64"/></patternFill></fill>' +
+  '</fills>' +
+  '<borders count="2">' +
+  '<border><left/><right/><top/><bottom/><diagonal/></border>' +
+  '<border><left/><right/><top style="thin"><color rgb="FFCBD5E1"/></top><bottom/><diagonal/></border>' +
+  '</borders>' +
+  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+  '<cellXfs count="8">' +
+  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+  '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+  '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">' +
+  '<alignment horizontal="center" vertical="center"/></xf>' +
+  '<xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>' +
+  '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+  '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+  '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+  '</cellXfs>' +
+  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+  '</styleSheet>';
+
+function xlBuild(book) {
+  var sheets = (book && book.sheets) || [];
+  if (!sheets.length) sheets = [{ name: 'Sheet1', rows: [] }];
+  var used = {};
+  var names = sheets.map(function (s) { return xlSheetName(s.name, used); });
+  var title = (book && book.title) || '내보내기';
+
+  var files = [];
+  files.push({
+    name: '[Content_Types].xml',
+    data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      sheets.map(function (s, i) {
+        return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+      }).join('') +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
+      '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' +
+      '</Types>'
+  });
+  files.push({
+    name: '_rels/.rels',
+    data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
+      '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>' +
+      '</Relationships>'
+  });
+  var now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  files.push({
+    name: 'docProps/core.xml',
+    data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
+      'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" ' +
+      'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+      '<dc:title>' + xlEsc(title) + '</dc:title><dc:creator>' + xlEsc(title) + '</dc:creator>' +
+      '<dcterms:created xsi:type="dcterms:W3CDTF">' + now + '</dcterms:created>' +
+      '<dcterms:modified xsi:type="dcterms:W3CDTF">' + now + '</dcterms:modified>' +
+      '</cp:coreProperties>'
+  });
+  files.push({
+    name: 'docProps/app.xml',
+    data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">' +
+      '<Application>' + xlEsc(title) + '</Application></Properties>'
+  });
+  files.push({
+    name: 'xl/workbook.xml',
+    data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<bookViews><workbookView/></bookViews>' +
+      '<sheets>' + names.map(function (n, i) {
+        return '<sheet name="' + xlEsc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+      }).join('') + '</sheets></workbook>'
+  });
+  files.push({
+    name: 'xl/_rels/workbook.xml.rels',
+    data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      sheets.map(function (s, i) {
+        return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+      }).join('') +
+      '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+      '</Relationships>'
+  });
+  files.push({ name: 'xl/styles.xml', data: XL_STYLES_XML });
+  sheets.forEach(function (s, i) {
+    files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: xlSheetXml(s) });
+  });
+  return xlZip(files);
+}
+
 /* 민정 가계부 — 개인 전용 용돈·부수입 가계부 (남편/Firebase 연동 없음, 이 기기 localStorage 에만 저장) */
 (function () {
   'use strict';
 
   var APP_NAME = '민정 가계부';
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '1.1.0';
   var LS_KEY = 'mj-budget-v1';
   var LS_MEMO_KEY = 'mj-budget-v1-memo';
 
@@ -869,7 +1195,7 @@ svg { display: block; }
       { emoji: '💳', name: '자산 관리', sub: '자산을 추가하고 순서를 바꿉니다', act: 'manage-assets' },
       { emoji: '📦', name: 'JSON 백업', sub: '전체 데이터를 파일로 내려받습니다', act: 'backup' },
       { emoji: '📥', name: 'JSON 복원', sub: '백업 파일로 데이터를 되돌립니다', act: 'restore' },
-      { emoji: '📊', name: 'CSV 내보내기', sub: '엑셀에서 열 수 있는 CSV 로 저장합니다', act: 'export-csv' },
+      { emoji: '📊', name: '엑셀(.xlsx) 내보내기', sub: '진짜 엑셀 파일로 저장합니다 (거래 내역 · 월별 요약)', act: 'export-xlsx' },
       { emoji: '🧹', name: '전체 초기화', sub: '모든 기록·분류·자산을 지웁니다', act: 'reset-all', danger: true }
     ];
     var html = '<div class="card-title">더보기</div><div class="menu-list" id="moreMenu">' +
@@ -1220,17 +1546,79 @@ svg { display: block; }
     inp.click();
   }
 
-  function csvCell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
-  function doExportCsv() {
-    var head = ['유형', '날짜', '시간', '분류', '자산', '내용', '금액'];
-    var lines = [head.map(csvCell).join(',')];
-    visibleTxs(null).slice().sort(function (a, b) { return a.ts < b.ts ? -1 : 1; }).forEach(function (t) {
-      var kind = t.kind === 'in' ? '수입' : t.kind === 'out' ? '지출' : '이체';
-      var cat = t.kind === 'tr' ? (t.asset + ' → ' + t.toAsset) : catInfo(t.cat).name;
-      lines.push([kind, H.dateOf(t.ts), H.timeOf(t.ts), cat, t.kind === 'tr' ? t.asset : t.asset, t.memo, t.amount].map(csvCell).join(','));
+  /* ── 엑셀(.xlsx) 내보내기 — 진짜 엑셀 통합 문서 2장 ─────────
+   *  1) 거래 내역 : 유형 · 날짜 · 시간 · 분류 · 자산 · 이체 대상 · 금액 · 메모 + 합계
+   *  2) 월별 요약 : 월별 수입 · 지출 · 이체 · 순수지
+   * 금액은 #,##0 숫자 서식의 진짜 숫자 셀로 담는다 (화면 필터와 관계없이 전부).
+   */
+  var XN = XL_STYLE.num, XT = XL_STYLE.total, XH = XL_STYLE.head;
+
+  function kindLabel(k) { return k === 'in' ? '수입' : k === 'out' ? '지출' : '이체'; }
+
+  function xlsxSheets() {
+    var list = S.data.txs.slice().sort(function (a, b) { return a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0; });
+
+    var rows = [['유형', '날짜', '시간', '분류', '자산', '이체 대상', '금액', '메모']
+      .map(function (h) { return { v: h, s: XH }; })];
+    var sum = { in: 0, out: 0, tr: 0 };
+    list.forEach(function (t) {
+      sum[t.kind] = (sum[t.kind] || 0) + t.amount;
+      rows.push([
+        kindLabel(t.kind), H.dateOf(t.ts), H.timeOf(t.ts),
+        t.kind === 'tr' ? '이체' : catInfo(t.cat).name,
+        t.asset || '',
+        t.kind === 'tr' ? (t.toAsset || '') : '',
+        { v: t.amount, s: XN },
+        t.memo || ''
+      ]);
     });
-    download('민정가계부-' + H.todayStr() + '.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
-    toast('CSV 를 내려받았습니다');
+    if (!list.length) rows.push([{ v: '기록한 내역이 없어요', s: XL_STYLE.note }, '', '', '', '', '', '', '']);
+    rows.push([]);
+    rows.push([{ v: '수입 합계', s: XT }, '', '', '', '', '', { v: sum.in || 0, s: XT }, '']);
+    rows.push([{ v: '지출 합계', s: XT }, '', '', '', '', '', { v: sum.out || 0, s: XT }, '']);
+    rows.push([{ v: '이체 합계', s: XT }, '', '', '', '', '', { v: sum.tr || 0, s: XT }, '']);
+
+    var sheet1 = {
+      name: '거래 내역',
+      cols: [8, 12, 8, 14, 12, 12, 14, 34],
+      rows: rows,
+      filter: 1 + list.length
+    };
+
+    /* 월별 요약 */
+    var map = {}, keys = [];
+    list.forEach(function (t) {
+      var k = H.ymOf(t.ts);
+      if (!map[k]) { map[k] = { month: k, in: 0, out: 0, tr: 0 }; keys.push(k); }
+      map[k][t.kind] += t.amount;
+    });
+    keys.sort();
+    var r2 = [['월', '수입', '지출', '이체', '순수지'].map(function (h) { return { v: h, s: XH }; })];
+    var mt = { in: 0, out: 0, tr: 0 };
+    keys.forEach(function (k) {
+      var m = map[k];
+      mt.in += m.in; mt.out += m.out; mt.tr += m.tr;
+      r2.push([
+        m.month, { v: m.in, s: XN }, { v: m.out, s: XN }, { v: m.tr, s: XN },
+        { v: m.in - m.out, s: XN }
+      ]);
+    });
+    if (!keys.length) r2.push([{ v: '기록이 없어요', s: XL_STYLE.note }, '', '', '', '']);
+    r2.push([
+      { v: '합계', s: XT }, { v: mt.in, s: XT }, { v: mt.out, s: XT }, { v: mt.tr, s: XT }, { v: mt.in - mt.out, s: XT }
+    ]);
+
+    var sheet2 = { name: '월별 요약', cols: [12, 14, 14, 14, 14], rows: r2, filter: 1 + keys.length };
+    return [sheet1, sheet2];
+  }
+
+  function xlsxBytes() {
+    return xlBuild({ title: APP_NAME, sheets: xlsxSheets() });
+  }
+
+  function doExportXlsx() {
+    download(APP_NAME.replace(/\s+/g, '') + '-' + H.todayStr() + '.xlsx', xlsxBytes(), XL_MIME);
+    toast('엑셀(.xlsx) 파일을 내려받았습니다');
   }
 
   function resetAll() {
@@ -1369,7 +1757,7 @@ svg { display: block; }
     'manage-assets': function () { openModal({ type: 'assets-manage', msg: '' }); },
     'backup': function () { doBackup(); },
     'restore': function () { restorePick(); },
-    'export-csv': function () { doExportCsv(); },
+    'export-xlsx': function () { doExportXlsx(); },
     'reset-all': function () { resetAll(); },
     'stats-kind': function (el) { S.statsKind = el.getAttribute('data-kind'); render(); }
   };
@@ -1430,11 +1818,15 @@ svg { display: block; }
   window.__mjApp = {
     state: S,
     helpers: H,
+    xlsxBytes: xlsxBytes,
+    xlsxSheets: xlsxSheets,
     reload: function () { S.data = load(); render(); },
     openModal: openModal,
     closeModal: closeModal,
     modal: function () { return MODAL; }
   };
+})();
+
 })();
 
 </script>
