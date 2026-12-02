@@ -713,7 +713,7 @@ function xlBuild(book) {
   'use strict';
 
   var APP_NAME = '민정 가계부';
-  var APP_VERSION = '1.1.0';
+  var APP_VERSION = '1.2.0';
   var LS_KEY = 'mj-budget-v1';
   var LS_MEMO_KEY = 'mj-budget-v1-memo';
 
@@ -1183,7 +1183,10 @@ function xlBuild(book) {
       var v = bal[n] || 0;
       return '<div class="r" data-asset="' + H.esc(n) + '"><span class="label">💠 ' + H.esc(n) + '</span>' +
         '<span class="tot ' + (v < 0 ? 'out' : '') + '" style="width:auto">' + H.won(v) + '</span></div>';
-    }).join('') + '</div>';
+    }).join('') +
+      (bal[''] ? '<div class="r" data-asset=""><span class="label">💠 미지정</span>' +
+        '<span class="tot ' + (bal[''] < 0 ? 'out' : '') + '" style="width:auto">' + H.won(bal['']) + '</span></div>' : '') +
+      '</div>';
     html += '<div class="asset-tools"><button class="btn wide" data-act="manage-assets">자산 추가 · 수정 · 삭제</button></div>';
     elView.innerHTML = html;
   }
@@ -1275,6 +1278,10 @@ function xlBuild(book) {
       '<input type="text" id="fMemo" maxlength="60" placeholder="' + (E.kind === 'in' ? '예: 용돈, 캐시백' : '예: 카페, 간식') + '" value="' + H.esc(E.memo) + '" aria-label="내용">' +
       '</span></div>';
 
+    if (E.kind !== 'tr') {
+      html += '<div class="memo-meta" style="text-align:left;padding:0 2px 6px">분류·자산 중 <b>하나만</b> 선택해도 저장됩니다. 비우려면 시트에서 <b>선택 안 함</b>을 누르세요.</div>';
+    }
+
     html += '<div class="form-msg" id="formMsg">' + (MODAL.msg || '') + '</div>';
     html += '</div>';
     html += '<div class="sheet-foot">' +
@@ -1292,8 +1299,7 @@ function xlBuild(book) {
       if (!E.toAsset) return '입금 자산을 선택하세요';
       if (E.asset === E.toAsset) return '출금·입금 자산이 같습니다';
     } else {
-      if (!E.cat) return '분류를 선택하세요';
-      if (!E.asset) return '자산을 선택하세요';
+      if (!E.cat && !E.asset) return '분류 또는 자산 중 하나를 선택하세요';
     }
     return '';
   }
@@ -1343,6 +1349,9 @@ function xlBuild(book) {
     html += '<div class="sheet-body">';
     html += '<div class="seg-line"><span class="sl-k">분류 편집</span>' +
       '<button class="btn" data-act="cat-toggle-edit">' + (m.editingCats ? '닫기' : '편집') + '</button></div>';
+    if (m.entry) {
+      html += '<button class="btn wide" data-act="cat-clear" style="margin-bottom:8px">분류 없음 (미분류로 저장)</button>';
+    }
     html += '<div class="cat-list">';
     list.forEach(function (c) {
       html += '<div class="cat-row"><span class="ce">' + c.emoji + '</span>' +
@@ -1409,8 +1418,9 @@ function xlBuild(book) {
     var html = '<div class="sheet-head"><div class="t">자산 선택</div>' +
       '<button class="x" data-act="modal-close" aria-label="닫기">' + ICONS.x + '</button></div>';
     html += '<div class="sheet-body"><div class="grid-pick" id="assetGrid">' +
+      (m.pickTarget === 'asset' ? '<button class="g' + (m.entry && !m.entry.asset ? ' on' : '') + '" data-act="asset-clear"><span class="ge">—</span>자산 없음</button>' : '') +
       S.data.assets.map(function (a) {
-        var on = m.pickTarget === 'from' ? m.entry.asset === a : m.entry.toAsset === a;
+        var on = m.pickTarget === 'to' ? m.entry.toAsset === a : m.entry.asset === a;
         return '<button class="g' + (on ? ' on' : '') + '" data-act="asset-pick" data-name="' + H.esc(a) + '"><span class="ge">💠</span>' + H.esc(a) + '</button>';
       }).join('') +
       '<button class="g add" data-act="asset-manage-from-pick"><span class="ge">＋</span>자산 추가</button>' +
@@ -1566,7 +1576,7 @@ function xlBuild(book) {
       rows.push([
         kindLabel(t.kind), H.dateOf(t.ts), H.timeOf(t.ts),
         t.kind === 'tr' ? '이체' : catInfo(t.cat).name,
-        t.asset || '',
+        t.asset || '미지정',
         t.kind === 'tr' ? (t.toAsset || '') : '',
         { v: t.amount, s: XN },
         t.memo || ''
@@ -1706,9 +1716,9 @@ function xlBuild(book) {
       var E = MODAL.entry;
       openModal({ type: 'cats', catKind: E.kind === 'in' ? 'in' : 'out', entry: E, editing: MODAL.editing, catFormId: null, editingCats: false });
     },
-    'pick-asset': function () { openModal({ type: 'assets', entry: MODAL.entry, pickTarget: 'asset' }); },
-    'pick-from': function () { openModal({ type: 'assets', entry: MODAL.entry, pickTarget: 'from' }); },
-    'pick-to': function () { openModal({ type: 'assets', entry: MODAL.entry, pickTarget: 'to' }); },
+    'pick-asset': function () { openModal({ type: 'assets', entry: MODAL.entry, editing: MODAL.editing, pickTarget: 'asset' }); },
+    'pick-from': function () { openModal({ type: 'assets', entry: MODAL.entry, editing: MODAL.editing, pickTarget: 'from' }); },
+    'pick-to': function () { openModal({ type: 'assets', entry: MODAL.entry, editing: MODAL.editing, pickTarget: 'to' }); },
     'save-tx': function () { saveEntry(); },
     'delete-tx': function (el) { deleteTx(el.getAttribute('data-id')); },
     'modal-close': function () { closeModal(); },
@@ -1718,6 +1728,12 @@ function xlBuild(book) {
       if (!m || !m.entry) return;
       var id = el.getAttribute('data-id');
       m.entry.cat = id;
+      openModal({ type: 'entry', entry: m.entry, editing: m.editing });
+    },
+    'cat-clear': function () {
+      var m = MODAL;
+      if (!m || !m.entry) return;
+      m.entry.cat = '';
       openModal({ type: 'entry', entry: m.entry, editing: m.editing });
     },
     'cat-kind': function (el) { MODAL.catKind = el.getAttribute('data-kind'); MODAL.catFormId = null; renderModal(); },
@@ -1737,7 +1753,13 @@ function xlBuild(book) {
       else E.asset = name;
       openModal({ type: 'entry', entry: E, editing: m.editing });
     },
-    'asset-manage-from-pick': function () { openModal({ type: 'assets-manage', entry: MODAL.entry, pickTarget: MODAL.pickTarget, msg: '' }); },
+    'asset-clear': function () {
+      var m = MODAL;
+      if (!m || !m.entry || m.pickTarget !== 'asset') return;
+      m.entry.asset = '';
+      openModal({ type: 'entry', entry: m.entry, editing: m.editing });
+    },
+    'asset-manage-from-pick': function () { openModal({ type: 'assets-manage', entry: MODAL.entry, editing: MODAL.editing, pickTarget: MODAL.pickTarget, msg: '' }); },
     'asset-add': function () { assetAdd(); },
     'asset-del': function (el) { assetDelete(el.getAttribute('data-name')); },
     'asset-up': function (el) { assetMove(+el.getAttribute('data-i'), -1); },
