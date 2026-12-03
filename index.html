@@ -713,7 +713,7 @@ function xlBuild(book) {
   'use strict';
 
   var APP_NAME = '민정 가계부';
-  var APP_VERSION = '1.2.0';
+  var APP_VERSION = '1.3.0';
   var LS_KEY = 'mj-budget-v1';
   var LS_MEMO_KEY = 'mj-budget-v1-memo';
 
@@ -721,8 +721,13 @@ function xlBuild(book) {
 
   function sampleSeed() {
     if (!SAMPLE) return null;
+    /* 미리보기 샘플은 언제 열어도 '이번 달' 기록으로 보이게 날짜를 오늘 기준으로 옮긴다 */
+    var now = new Date();
+    var ym = now.getFullYear() + '-' + H.pad2(now.getMonth() + 1);
     return SAMPLE.map(function (t, i) {
-      return { id: 's' + i, kind: t.kind, ts: t.ts, amount: t.amount, cat: t.cat, asset: t.asset, memo: t.memo };
+      var p = String(t.ts).split('T');
+      var day = Math.max(1, Math.min(+p[0].slice(8, 10) || 1, now.getDate()));
+      return { id: 's' + i, kind: t.kind, ts: ym + '-' + H.pad2(day) + 'T' + (p[1] || '00:00'), amount: t.amount, cat: t.cat, asset: t.asset, memo: t.memo };
     });
   }
 
@@ -842,8 +847,7 @@ function xlBuild(book) {
     searchOpen: false,
     search: '',
     filterOpen: false,
-    fKind: '',
-    fAsset: ''
+    fKind: ''
   };
   var MODAL = null;
 
@@ -864,9 +868,8 @@ function xlBuild(book) {
     return S.data.txs.filter(function (t) {
       if (ym && !txInMonth(t, ym)) return false;
       if (S.fKind && t.kind !== S.fKind) return false;
-      if (S.fAsset && t.asset !== S.fAsset && t.toAsset !== S.fAsset) return false;
       if (q) {
-        var hay = [t.memo, (catInfo(t.cat).name), t.asset, t.toAsset, H.fmt(t.amount)].join(' ').toLowerCase();
+        var hay = [t.memo, (catInfo(t.cat).name), t.kind === 'tr' ? '이체' : '', H.fmt(t.amount)].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
@@ -919,7 +922,7 @@ function xlBuild(book) {
   function auxPanelHtml() {
     var html = '';
     if (S.searchOpen) {
-      html += '<div class="aux-panel"><input type="text" id="searchInput" data-role="search" placeholder="내용·분류·자산 검색" value="' + H.esc(S.search) + '"></div>';
+      html += '<div class="aux-panel"><input type="text" id="searchInput" data-role="search" placeholder="내용·분류 검색" value="' + H.esc(S.search) + '"></div>';
     }
     if (S.filterOpen) {
       var kinds = [['', '전체'], ['in', '수입'], ['out', '지출'], ['tr', '이체']];
@@ -928,8 +931,6 @@ function xlBuild(book) {
           var on = S.fKind === k[0];
           return '<button class="fchip ' + (on ? 'on ' + k[0] : '') + '" data-act="fkind" data-kind="' + k[0] + '">' + k[1] + '</button>';
         }).join('') +
-        '<button class="fchip ' + (S.fAsset ? 'on' : '') + '" data-act="fasset-open">자산: ' + (S.fAsset ? H.esc(S.fAsset) : '전체') + '</button>' +
-        (S.fAsset ? '<button class="fchip" data-act="fasset-clear">지우기</button>' : '') +
         '</div></div>';
     }
     return html;
@@ -978,7 +979,7 @@ function xlBuild(book) {
       sub = H.timeOf(t.ts) + ' · ' + H.esc(t.asset) + ' → ' + H.esc(t.toAsset);
     } else {
       mid = '<div class="memo' + (t.memo ? '' : ' blank') + '">' + (t.memo ? H.esc(t.memo) : '내용 없음') + '</div>';
-      sub = H.timeOf(t.ts) + ' · ' + H.esc(t.asset || '—');
+      sub = H.timeOf(t.ts);
     }
     return '<button class="tx" data-act="edit-tx" data-id="' + t.id + '">' +
       '<span class="emoji">' + (t.kind === 'tr' ? '🔁' : ci.emoji) + '</span>' +
@@ -1068,34 +1069,28 @@ function xlBuild(book) {
   }
 
   function settleHtml(txs) {
-    var byCatIn = {}, byCatOut = {}, byAsset = {};
+    var byCatIn = {}, byCatOut = {};
     txs.forEach(function (t) {
       if (t.kind === 'in') byCatIn[t.cat] = (byCatIn[t.cat] || 0) + t.amount;
       if (t.kind === 'out') byCatOut[t.cat] = (byCatOut[t.cat] || 0) + t.amount;
-      if (t.kind === 'in') byAsset[t.asset] = (byAsset[t.asset] || 0) + t.amount;
-      if (t.kind === 'out') byAsset[t.asset] = (byAsset[t.asset] || 0) - t.amount;
-      if (t.kind === 'tr') {
-        byAsset[t.asset] = (byAsset[t.asset] || 0) - t.amount;
-        byAsset[t.toAsset] = (byAsset[t.toAsset] || 0) + t.amount;
-      }
     });
-    function block(title, obj, colorful) {
+    function block(title, obj) {
       var keys = Object.keys(obj).sort(function (a, b) { return obj[b] - obj[a]; });
       var total = keys.reduce(function (a, k) { return a + obj[k]; }, 0);
       var max = keys.length ? Math.max.apply(null, keys.map(function (k) { return Math.abs(obj[k]); })) : 0;
       var html = '<div class="card-title">' + title + '</div>';
       if (!keys.length) return html + '<div class="empty" style="padding:18px">기록이 없습니다</div>';
       html += '<div class="rows">' + keys.map(function (k) {
-        var info = colorful ? catInfo(k) : { emoji: '💠', name: k || '—' };
+        var info = catInfo(k);
         var v = obj[k];
         return '<div class="r"><span class="label">' + info.emoji + ' ' + H.esc(info.name) + '</span>' +
           '<span class="' + (v < 0 ? 'out' : 'tot') + '" style="width:110px">' + H.fmt(v) + '원</span></div>';
       }).join('') + '</div>';
-      html += '<div class="bar-wrap"><div class="bar" style="width:' + (max ? 100 : 0) + '%;background:' + (colorful ? '#f2604c' : '#7a5cc4') + '"></div></div>';
-      if (colorful && total) html += '<div class="memo-meta">합계 ' + H.won(total) + '</div>';
+      html += '<div class="bar-wrap"><div class="bar" style="width:' + (max ? 100 : 0) + '%;background:#f2604c"></div></div>';
+      if (total) html += '<div class="memo-meta">합계 ' + H.won(total) + '</div>';
       return html;
     }
-    return '<div id="settle">' + block('분류별 수입', byCatIn, true) + block('분류별 지출', byCatOut, true) + block('자산별 증감', byAsset, false) + '</div>';
+    return '<div id="settle">' + block('분류별 수입', byCatIn) + block('분류별 지출', byCatOut) + '</div>';
   }
 
   function renderMemo() {
@@ -1165,11 +1160,13 @@ function xlBuild(book) {
     var bal = {};
     S.data.assets.forEach(function (a) { bal[a] = 0; });
     S.data.txs.forEach(function (t) {
-      if (t.kind === 'in') bal[t.asset] = (bal[t.asset] || 0) + t.amount;
-      else if (t.kind === 'out') bal[t.asset] = (bal[t.asset] || 0) - t.amount;
+      /* 자산이 붙은 기록만 잔액에 반영한다 — 새 수입·지출 기록에는 자산이 없다.
+       * (예전 기록에 남아 있는 자산과 이체만 잔액을 움직인다) */
+      if (t.kind === 'in') { if (t.asset) bal[t.asset] = (bal[t.asset] || 0) + t.amount; }
+      else if (t.kind === 'out') { if (t.asset) bal[t.asset] = (bal[t.asset] || 0) - t.amount; }
       else {
-        bal[t.asset] = (bal[t.asset] || 0) - t.amount;
-        bal[t.toAsset] = (bal[t.toAsset] || 0) + t.amount;
+        if (t.asset) bal[t.asset] = (bal[t.asset] || 0) - t.amount;
+        if (t.toAsset) bal[t.toAsset] = (bal[t.toAsset] || 0) + t.amount;
       }
     });
     return bal;
@@ -1179,14 +1176,12 @@ function xlBuild(book) {
     var bal = assetBalances();
     var total = S.data.assets.reduce(function (a, n) { return a + (bal[n] || 0); }, 0);
     var html = '<div class="asset-sum"><div class="k">전체 자산 합계</div><div class="v" id="assetTotal">' + H.won(total) + '</div></div>';
+    html += '<div class="memo-meta" style="text-align:center;padding:0 0 12px">이체 기록과 예전 자산 기록으로 계산합니다</div>';
     html += '<div class="rows" id="assetRows">' + S.data.assets.map(function (n) {
       var v = bal[n] || 0;
       return '<div class="r" data-asset="' + H.esc(n) + '"><span class="label">💠 ' + H.esc(n) + '</span>' +
         '<span class="tot ' + (v < 0 ? 'out' : '') + '" style="width:auto">' + H.won(v) + '</span></div>';
-    }).join('') +
-      (bal[''] ? '<div class="r" data-asset=""><span class="label">💠 미지정</span>' +
-        '<span class="tot ' + (bal[''] < 0 ? 'out' : '') + '" style="width:auto">' + H.won(bal['']) + '</span></div>' : '') +
-      '</div>';
+    }).join('') + '</div>';
     html += '<div class="asset-tools"><button class="btn wide" data-act="manage-assets">자산 추가 · 수정 · 삭제</button></div>';
     elView.innerHTML = html;
   }
@@ -1195,7 +1190,7 @@ function xlBuild(book) {
   function renderMore() {
     var items = [
       { emoji: '🏷️', name: '분류 관리', sub: '수입·지출 분류를 추가하고 이모지를 바꿉니다', act: 'manage-cats' },
-      { emoji: '💳', name: '자산 관리', sub: '자산을 추가하고 순서를 바꿉니다', act: 'manage-assets' },
+      { emoji: '💳', name: '자산 관리', sub: '이체에 쓰는 자산을 추가하고 순서를 바꿉니다', act: 'manage-assets' },
       { emoji: '📦', name: 'JSON 백업', sub: '전체 데이터를 파일로 내려받습니다', act: 'backup' },
       { emoji: '📥', name: 'JSON 복원', sub: '백업 파일로 데이터를 되돌립니다', act: 'restore' },
       { emoji: '📊', name: '엑셀(.xlsx) 내보내기', sub: '진짜 엑셀 파일로 저장합니다 (거래 내역 · 월별 요약)', act: 'export-xlsx' },
@@ -1268,19 +1263,11 @@ function xlBuild(book) {
         '<span class="f-k">분류</span><span class="f-v">' +
         (E.cat ? '<span class="picked">' + ci.emoji + ' ' + H.esc(ci.name) + '</span>' : '<span class="placeholder">분류 선택</span>') +
         '<span class="chev">' + ICONS.chev + '</span></span></button>';
-      html += '<button class="field" style="width:100%;background:none" data-act="pick-asset">' +
-        '<span class="f-k">자산</span><span class="f-v">' +
-        (E.asset ? '<span class="picked">💠 ' + H.esc(E.asset) + '</span>' : '<span class="placeholder">자산 선택</span>') +
-        '<span class="chev">' + ICONS.chev + '</span></span></button>';
     }
 
     html += '<div class="field"><span class="f-k">내용</span><span class="f-v">' +
       '<input type="text" id="fMemo" maxlength="60" placeholder="' + (E.kind === 'in' ? '예: 용돈, 캐시백' : '예: 카페, 간식') + '" value="' + H.esc(E.memo) + '" aria-label="내용">' +
       '</span></div>';
-
-    if (E.kind !== 'tr') {
-      html += '<div class="memo-meta" style="text-align:left;padding:0 2px 6px">분류·자산 중 <b>하나만</b> 선택해도 저장됩니다. 비우려면 시트에서 <b>선택 안 함</b>을 누르세요.</div>';
-    }
 
     html += '<div class="form-msg" id="formMsg">' + (MODAL.msg || '') + '</div>';
     html += '</div>';
@@ -1291,7 +1278,7 @@ function xlBuild(book) {
     return html;
   }
 
-  function entryValidate(E) {
+  function entryValidate(E, editing) {
     if (!(H.num(E.amount) > 0)) return '금액을 입력하세요';
     if (!H.dateOf(E.ts)) return '날짜를 확인하세요';
     if (E.kind === 'tr') {
@@ -1299,20 +1286,26 @@ function xlBuild(book) {
       if (!E.toAsset) return '입금 자산을 선택하세요';
       if (E.asset === E.toAsset) return '출금·입금 자산이 같습니다';
     } else {
-      if (!E.cat && !E.asset) return '분류 또는 자산 중 하나를 선택하세요';
+      /* 분류만 남긴다 — 새 기록은 분류가 있어야 저장.
+       * 예전에 분류 없이(자산만으로) 저장된 기록을 고칠 때는 그대로 둘 수 있게 둔다. */
+      var uncatBefore = editing && !editing.cat;
+      if (!E.cat && !uncatBefore) return '분류를 선택하세요';
     }
     return '';
   }
 
   function saveEntry() {
     var E = MODAL.entry;
-    var err = entryValidate(E);
+    var err = entryValidate(E, MODAL.editing);
     if (err) { MODAL.msg = err; renderModal(); return; }
+    var keepAsset = MODAL.editing && MODAL.editing.asset ? MODAL.editing.asset : '';
     var rec = {
       id: MODAL.editing ? MODAL.editing.id : H.uid(),
       kind: E.kind, ts: E.ts, amount: H.num(E.amount),
       cat: E.kind === 'tr' ? '' : E.cat,
-      asset: E.asset, toAsset: E.kind === 'tr' ? E.toAsset : '',
+      /* 수입·지출에는 자산을 더 이상 붙이지 않는다. 예전 기록의 자산은 고칠 때도 보존 */
+      asset: E.kind === 'tr' ? E.asset : keepAsset,
+      toAsset: E.kind === 'tr' ? E.toAsset : '',
       memo: (E.memo || '').trim()
     };
     if (MODAL.editing) {
@@ -1350,7 +1343,7 @@ function xlBuild(book) {
     html += '<div class="seg-line"><span class="sl-k">분류 편집</span>' +
       '<button class="btn" data-act="cat-toggle-edit">' + (m.editingCats ? '닫기' : '편집') + '</button></div>';
     if (m.entry) {
-      html += '<button class="btn wide" data-act="cat-clear" style="margin-bottom:8px">분류 없음 (미분류로 저장)</button>';
+      html += '<div class="memo-meta" style="text-align:left;padding:0 2px 8px">기록에 붙일 분류를 하나 고르세요.</div>';
     }
     html += '<div class="cat-list">';
     list.forEach(function (c) {
@@ -1418,9 +1411,8 @@ function xlBuild(book) {
     var html = '<div class="sheet-head"><div class="t">자산 선택</div>' +
       '<button class="x" data-act="modal-close" aria-label="닫기">' + ICONS.x + '</button></div>';
     html += '<div class="sheet-body"><div class="grid-pick" id="assetGrid">' +
-      (m.pickTarget === 'asset' ? '<button class="g' + (m.entry && !m.entry.asset ? ' on' : '') + '" data-act="asset-clear"><span class="ge">—</span>자산 없음</button>' : '') +
       S.data.assets.map(function (a) {
-        var on = m.pickTarget === 'to' ? m.entry.toAsset === a : m.entry.asset === a;
+        var on = !m.entry ? false : (m.pickTarget === 'to' ? m.entry.toAsset === a : m.entry.asset === a);
         return '<button class="g' + (on ? ' on' : '') + '" data-act="asset-pick" data-name="' + H.esc(a) + '"><span class="ge">💠</span>' + H.esc(a) + '</button>';
       }).join('') +
       '<button class="g add" data-act="asset-manage-from-pick"><span class="ge">＋</span>자산 추가</button>' +
@@ -1557,7 +1549,8 @@ function xlBuild(book) {
   }
 
   /* ── 엑셀(.xlsx) 내보내기 — 진짜 엑셀 통합 문서 2장 ─────────
-   *  1) 거래 내역 : 유형 · 날짜 · 시간 · 분류 · 자산 · 이체 대상 · 금액 · 메모 + 합계
+   *  1) 거래 내역 : 유형 · 날짜 · 시간 · 분류 · 이체 · 금액 · 메모 + 합계
+   *     ('이체' 칸은 이체 기록에서만 '출금 자산 → 입금 자산' 으로 보인다)
    *  2) 월별 요약 : 월별 수입 · 지출 · 이체 · 순수지
    * 금액은 #,##0 숫자 서식의 진짜 숫자 셀로 담는다 (화면 필터와 관계없이 전부).
    */
@@ -1568,7 +1561,7 @@ function xlBuild(book) {
   function xlsxSheets() {
     var list = S.data.txs.slice().sort(function (a, b) { return a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0; });
 
-    var rows = [['유형', '날짜', '시간', '분류', '자산', '이체 대상', '금액', '메모']
+    var rows = [['유형', '날짜', '시간', '분류', '이체', '금액', '메모']
       .map(function (h) { return { v: h, s: XH }; })];
     var sum = { in: 0, out: 0, tr: 0 };
     list.forEach(function (t) {
@@ -1576,21 +1569,20 @@ function xlBuild(book) {
       rows.push([
         kindLabel(t.kind), H.dateOf(t.ts), H.timeOf(t.ts),
         t.kind === 'tr' ? '이체' : catInfo(t.cat).name,
-        t.asset || '미지정',
-        t.kind === 'tr' ? (t.toAsset || '') : '',
+        t.kind === 'tr' ? ((t.asset || '출금') + ' → ' + (t.toAsset || '입금')) : '',
         { v: t.amount, s: XN },
         t.memo || ''
       ]);
     });
-    if (!list.length) rows.push([{ v: '기록한 내역이 없어요', s: XL_STYLE.note }, '', '', '', '', '', '', '']);
+    if (!list.length) rows.push([{ v: '기록한 내역이 없어요', s: XL_STYLE.note }, '', '', '', '', '', '']);
     rows.push([]);
-    rows.push([{ v: '수입 합계', s: XT }, '', '', '', '', '', { v: sum.in || 0, s: XT }, '']);
-    rows.push([{ v: '지출 합계', s: XT }, '', '', '', '', '', { v: sum.out || 0, s: XT }, '']);
-    rows.push([{ v: '이체 합계', s: XT }, '', '', '', '', '', { v: sum.tr || 0, s: XT }, '']);
+    rows.push([{ v: '수입 합계', s: XT }, '', '', '', '', { v: sum.in || 0, s: XT }, '']);
+    rows.push([{ v: '지출 합계', s: XT }, '', '', '', '', { v: sum.out || 0, s: XT }, '']);
+    rows.push([{ v: '이체 합계', s: XT }, '', '', '', '', { v: sum.tr || 0, s: XT }, '']);
 
     var sheet1 = {
       name: '거래 내역',
-      cols: [8, 12, 8, 14, 12, 12, 14, 34],
+      cols: [8, 12, 8, 14, 22, 14, 34],
       rows: rows,
       filter: 1 + list.length
     };
@@ -1683,13 +1675,6 @@ function xlBuild(book) {
     'toggle-search': function () { S.searchOpen = !S.searchOpen; if (!S.searchOpen) S.search = ''; render(); },
     'toggle-filter': function () { S.filterOpen = !S.filterOpen; render(); },
     'fkind': function (el) { S.fKind = el.getAttribute('data-kind'); render(); },
-    'fasset-open': function () {
-      var name = window.prompt('자산 이름으로 필터합니다. 빈 칸으로 확인을 누르면 전체가 됩니다.', S.fAsset || '');
-      if (name === null) return;
-      S.fAsset = name.trim();
-      render();
-    },
-    'fasset-clear': function () { S.fAsset = ''; render(); },
     'open-new': function () { openModal({ type: 'entry', entry: defaultEntry('out') }); },
     'edit-tx': function (el) {
       var t = S.data.txs.find(function (x) { return x.id === el.getAttribute('data-id'); });
@@ -1716,7 +1701,6 @@ function xlBuild(book) {
       var E = MODAL.entry;
       openModal({ type: 'cats', catKind: E.kind === 'in' ? 'in' : 'out', entry: E, editing: MODAL.editing, catFormId: null, editingCats: false });
     },
-    'pick-asset': function () { openModal({ type: 'assets', entry: MODAL.entry, editing: MODAL.editing, pickTarget: 'asset' }); },
     'pick-from': function () { openModal({ type: 'assets', entry: MODAL.entry, editing: MODAL.editing, pickTarget: 'from' }); },
     'pick-to': function () { openModal({ type: 'assets', entry: MODAL.entry, editing: MODAL.editing, pickTarget: 'to' }); },
     'save-tx': function () { saveEntry(); },
@@ -1728,12 +1712,6 @@ function xlBuild(book) {
       if (!m || !m.entry) return;
       var id = el.getAttribute('data-id');
       m.entry.cat = id;
-      openModal({ type: 'entry', entry: m.entry, editing: m.editing });
-    },
-    'cat-clear': function () {
-      var m = MODAL;
-      if (!m || !m.entry) return;
-      m.entry.cat = '';
       openModal({ type: 'entry', entry: m.entry, editing: m.editing });
     },
     'cat-kind': function (el) { MODAL.catKind = el.getAttribute('data-kind'); MODAL.catFormId = null; renderModal(); },
@@ -1749,15 +1727,8 @@ function xlBuild(book) {
       var E = m.entry;
       if (!E) return;
       if (m.pickTarget === 'from') E.asset = name;
-      else if (m.pickTarget === 'to') E.toAsset = name;
-      else E.asset = name;
+      else E.toAsset = name;
       openModal({ type: 'entry', entry: E, editing: m.editing });
-    },
-    'asset-clear': function () {
-      var m = MODAL;
-      if (!m || !m.entry || m.pickTarget !== 'asset') return;
-      m.entry.asset = '';
-      openModal({ type: 'entry', entry: m.entry, editing: m.editing });
     },
     'asset-manage-from-pick': function () { openModal({ type: 'assets-manage', entry: MODAL.entry, editing: MODAL.editing, pickTarget: MODAL.pickTarget, msg: '' }); },
     'asset-add': function () { assetAdd(); },
