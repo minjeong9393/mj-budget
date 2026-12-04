@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>민정 가계부</title>
-<meta name="description" content="광고 없이 쓰는 개인 용돈·부수입 가계부. 수입·지출·이체를 기록하고 자산·분류·통계를 한 화면에서. 이 기기에만 저장됩니다.">
+<meta name="description" content="광고 없이 쓰는 개인 용돈·부수입 가계부. 수입·지출·이체를 기록하고 분류별 누적 합계·통계를 한 화면에서. 이 기기에만 저장됩니다.">
 <meta name="theme-color" content="#f2604c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -189,18 +189,16 @@ svg { display: block; }
 .stat-sum .v.out { color: var(--red); }
 .donut-wrap { display: flex; justify-content: center; padding: 6px 0 14px; }
 
-/* assets tab */
-.asset-sum { background: linear-gradient(135deg, #f2604c, #f2864c); color: #fff; margin: 12px 14px; border-radius: 16px; padding: 16px 18px; }
-.asset-sum .k { font-size: 12.5px; opacity: .85; font-weight: 600; }
-.asset-sum .v { font-size: 25px; font-weight: 800; margin-top: 2px; }
-.asset-row {
-  display: flex; align-items: center; gap: 12px; background: #fff;
-  padding: 13px 16px; border-top: 1px solid var(--line);
-}
-.asset-row:last-child { border-bottom: 1px solid var(--line); }
-.asset-row .name { flex: 1; font-weight: 700; }
-.asset-row .bal { font-weight: 800; }
-.asset-row .bal.neg { color: var(--red); }
+/* 분류 탭 (분류별 누적 합계) */
+.cat-sum { background: linear-gradient(135deg, #f2604c, #f2864c); color: #fff; margin: 12px 14px 2px; border-radius: 16px; padding: 16px 18px; }
+.cat-sum .k { font-size: 12.5px; opacity: .85; font-weight: 600; }
+.cat-sum .v { font-size: 25px; font-weight: 800; margin-top: 2px; }
+.cat-sum .sub { margin-top: 6px; font-size: 12.5px; opacity: .92; font-weight: 600; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 16px 16px 8px; font-weight: 800; font-size: 14.5px; color: #444954; }
+.sec-head .sum { font-size: 12.5px; font-weight: 700; }
+.sec-head .sum.in { color: var(--blue); }
+.sec-head .sum.out { color: var(--red); }
+.rows .r.uncat .label { color: var(--sub); font-weight: 600; }
 .asset-tools { padding: 10px 14px 0; display: flex; gap: 8px; }
 .btn {
   border-radius: 12px; padding: 11px 16px; font-weight: 700; font-size: 14px;
@@ -713,7 +711,7 @@ function xlBuild(book) {
   'use strict';
 
   var APP_NAME = '민정 가계부';
-  var APP_VERSION = '1.3.0';
+  var APP_VERSION = '1.4.0';
   var LS_KEY = 'mj-budget-v1';
   var LS_MEMO_KEY = 'mj-budget-v1-memo';
 
@@ -883,7 +881,7 @@ function xlBuild(book) {
   var ICONS = {
     ledger: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11.5a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2Z"></path><path d="M5 4.5a1.8 1.8 0 0 0-1.8 1.8v11.2"></path><path d="M8.5 9.5h6M8.5 13h6M8.5 16.5h3.5"></path></svg>',
     stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 20h16"></path><path d="M7 20v-6.5M12 20V7.5M17 20v-9"></path></svg>',
-    assets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><ellipse cx="12" cy="6.4" rx="7.5" ry="3"></ellipse><path d="M4.5 6.4v5.6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6.4"></path><path d="M4.5 12v5.6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V12"></path></svg>',
+    cats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.3 12.4 12.4 20.3a2 2 0 0 1-2.8 0L3.7 14.4a2 2 0 0 1-.6-1.4V5.6a2 2 0 0 1 2-2h7.4c.5 0 1 .2 1.4.6l6.4 6.4a1.4 1.4 0 0 1 0 1.8Z"></path><circle cx="7.9" cy="7.9" r="1.5"></circle></svg>',
     more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="18.5" cy="12" r="1.7"></circle></svg>',
     chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"></path></svg>',
     left: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"></path></svg>',
@@ -901,7 +899,7 @@ function xlBuild(book) {
     renderTabbar();
     if (S.tab === 'ledger') { elAux.innerHTML = (S.searchOpen || S.filterOpen) ? auxPanelHtml() : ''; renderLedger(); }
     else if (S.tab === 'stats') { elAux.innerHTML = ''; renderStats(); }
-    else if (S.tab === 'assets') { elAux.innerHTML = ''; renderAssets(); }
+    else if (S.tab === 'assets') { elAux.innerHTML = ''; renderCats(); }
     else { elAux.innerHTML = ''; renderMore(); }
     var fab = $('#fab');
     if (S.tab === 'ledger') fab.classList.remove('hidden'); else fab.classList.add('hidden');
@@ -911,7 +909,7 @@ function xlBuild(book) {
     var tabs = [
       { id: 'ledger', label: '가계부', icon: ICONS.ledger },
       { id: 'stats', label: '통계', icon: ICONS.stats },
-      { id: 'assets', label: '자산', icon: ICONS.assets },
+      { id: 'assets', label: '분류', icon: ICONS.cats },
       { id: 'more', label: '더보기', icon: ICONS.more }
     ];
     elTabbar.innerHTML = tabs.map(function (t) {
@@ -1155,34 +1153,74 @@ function xlBuild(book) {
     elView.innerHTML = html;
   }
 
-  /* ── 자산 탭 ───────────────────────────── */
-  function assetBalances() {
-    var bal = {};
-    S.data.assets.forEach(function (a) { bal[a] = 0; });
+  /* ── 분류 탭 (분류별 누적 합계) ───────────
+   * 전체 기간 기록을 분류별로 모아 누적 수입·지출 합계를 보여 준다.
+   * 분류가 비었거나 이미 삭제된 분류를 가리키는 과거 기록은 (미분류) 로 모아,
+   * 요약 카드의 합계와 각 행의 합이 정확히 맞도록 한다. 이체는 분류 집계에서 빠진다. */
+  function catCumulative() {
+    function row(c) { return { id: c.id, emoji: c.emoji, name: c.name, amount: 0, n: 0 }; }
+    var inc = catsOf('in').map(row);
+    var exp = catsOf('out').map(row);
+    var inById = {}, outById = {};
+    inc.forEach(function (r) { inById[r.id] = r; });
+    exp.forEach(function (r) { outById[r.id] = r; });
+    var res = {
+      inc: inc, exp: exp, sumIn: 0, sumOut: 0,
+      uncatIn: { id: '', emoji: '❔', name: '(미분류)', amount: 0, n: 0 },
+      uncatOut: { id: '', emoji: '❔', name: '(미분류)', amount: 0, n: 0 }
+    };
     S.data.txs.forEach(function (t) {
-      /* 자산이 붙은 기록만 잔액에 반영한다 — 새 수입·지출 기록에는 자산이 없다.
-       * (예전 기록에 남아 있는 자산과 이체만 잔액을 움직인다) */
-      if (t.kind === 'in') { if (t.asset) bal[t.asset] = (bal[t.asset] || 0) + t.amount; }
-      else if (t.kind === 'out') { if (t.asset) bal[t.asset] = (bal[t.asset] || 0) - t.amount; }
-      else {
-        if (t.asset) bal[t.asset] = (bal[t.asset] || 0) - t.amount;
-        if (t.toAsset) bal[t.toAsset] = (bal[t.toAsset] || 0) + t.amount;
+      var r;
+      if (t.kind === 'in') {
+        res.sumIn += t.amount;
+        r = inById[t.cat];
+        if (r) { r.amount += t.amount; r.n++; }
+        else { res.uncatIn.amount += t.amount; res.uncatIn.n++; }
+      } else if (t.kind === 'out') {
+        res.sumOut += t.amount;
+        r = outById[t.cat];
+        if (r) { r.amount += t.amount; r.n++; }
+        else { res.uncatOut.amount += t.amount; res.uncatOut.n++; }
       }
     });
-    return bal;
+    return res;
   }
 
-  function renderAssets() {
-    var bal = assetBalances();
-    var total = S.data.assets.reduce(function (a, n) { return a + (bal[n] || 0); }, 0);
-    var html = '<div class="asset-sum"><div class="k">전체 자산 합계</div><div class="v" id="assetTotal">' + H.won(total) + '</div></div>';
-    html += '<div class="memo-meta" style="text-align:center;padding:0 0 12px">이체 기록과 예전 자산 기록으로 계산합니다</div>';
-    html += '<div class="rows" id="assetRows">' + S.data.assets.map(function (n) {
-      var v = bal[n] || 0;
-      return '<div class="r" data-asset="' + H.esc(n) + '"><span class="label">💠 ' + H.esc(n) + '</span>' +
-        '<span class="tot ' + (v < 0 ? 'out' : '') + '" style="width:auto">' + H.won(v) + '</span></div>';
-    }).join('') + '</div>';
-    html += '<div class="asset-tools"><button class="btn wide" data-act="manage-assets">자산 추가 · 수정 · 삭제</button></div>';
+  /* 금액 큰 분류부터 — 같은 금액이면 분류 편집 순서를 지킨다 */
+  function catRowsSorted(rows, uncat) {
+    var list = rows.map(function (r, i) { return { r: r, i: i }; })
+      .sort(function (a, b) { return b.r.amount - a.r.amount || a.i - b.i; })
+      .map(function (x) { return x.r; });
+    if (uncat.n) list.push(uncat);
+    return list;
+  }
+
+  function renderCats() {
+    var c = catCumulative();
+    var incRows = catRowsSorted(c.inc, c.uncatIn);
+    var expRows = catRowsSorted(c.exp, c.uncatOut);
+    var html = '<div class="cat-sum">' +
+      '<div class="k">전체 누적 합계</div>' +
+      '<div class="v" id="catTotal">' + H.won(c.sumIn - c.sumOut) + '</div>' +
+      '<div class="sub" id="catSumSub">수입 ' + H.won(c.sumIn) + ' · 지출 ' + H.won(c.sumOut) + '</div></div>';
+    html += '<div class="memo-meta" id="catGuide" style="text-align:center;padding:0 0 4px">전체 기간의 수입·지출 분류별 누적 합계입니다</div>';
+
+    function rowHtml(r, cls) {
+      return '<div class="r' + (r.name === '(미분류)' ? ' uncat' : '') + '" data-cat="' + H.esc(r.id) + '" data-amount="' + r.amount + '">' +
+        '<span class="label">' + r.emoji + ' ' + H.esc(r.name) + '</span>' +
+        '<span class="' + cls + '">' + H.won(r.amount) + '</span></div>';
+    }
+    function section(title, total, rows, cls, wrapId, totalId) {
+      var h = '<div class="sec-head"><span>' + title + '</span><span class="sum ' + cls + '" id="' + totalId + '">' + H.won(total) + '</span></div>';
+      h += rows.length
+        ? '<div class="rows" id="' + wrapId + '">' + rows.map(function (r) { return rowHtml(r, cls); }).join('') + '</div>'
+        : '<div class="empty" style="padding:22px">' + title + '가 없습니다</div>';
+      return h;
+    }
+    html += section('수입 분류', c.sumIn, incRows, 'in', 'catRowsIn', 'catInTotal');
+    html += section('지출 분류', c.sumOut, expRows, 'out', 'catRowsOut', 'catOutTotal');
+    html += '<div class="asset-tools"><button class="btn wide" data-act="manage-cats">분류 추가 · 수정 · 삭제</button></div>';
+    html += '<div class="memo-meta" style="text-align:center;padding:10px 16px 0">이체에 쓰는 자산은 더보기 › 자산 관리에서 편집합니다</div>';
     elView.innerHTML = html;
   }
 
@@ -1816,6 +1854,7 @@ function xlBuild(book) {
     helpers: H,
     xlsxBytes: xlsxBytes,
     xlsxSheets: xlsxSheets,
+    catCumulative: catCumulative,
     reload: function () { S.data = load(); render(); },
     openModal: openModal,
     closeModal: closeModal,
