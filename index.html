@@ -199,6 +199,7 @@ svg { display: block; }
 .sec-head .sum.in { color: var(--blue); }
 .sec-head .sum.out { color: var(--red); }
 .rows .r.uncat .label { color: var(--sub); font-weight: 600; }
+.rows .r .in.zero, .rows .r .out.zero { color: var(--sub); font-weight: 600; }
 .asset-tools { padding: 10px 14px 0; display: flex; gap: 8px; }
 .btn {
   border-radius: 12px; padding: 11px 16px; font-weight: 700; font-size: 14px;
@@ -1208,7 +1209,7 @@ function xlBuild(book) {
     function rowHtml(r, cls) {
       return '<div class="r' + (r.name === '(미분류)' ? ' uncat' : '') + '" data-cat="' + H.esc(r.id) + '" data-amount="' + r.amount + '">' +
         '<span class="label">' + r.emoji + ' ' + H.esc(r.name) + '</span>' +
-        '<span class="' + cls + '">' + H.won(r.amount) + '</span></div>';
+        '<span class="' + cls + (r.amount ? '' : ' zero') + '">' + H.won(r.amount) + '</span></div>';
     }
     function section(title, total, rows, cls, wrapId, totalId) {
       var h = '<div class="sec-head"><span>' + title + '</span><span class="sum ' + cls + '" id="' + totalId + '">' + H.won(total) + '</span></div>';
