@@ -744,7 +744,7 @@ function xlBuild(book) {
   'use strict';
 
   var APP_NAME = '민정 가계부';
-  var APP_VERSION = '1.6.0';
+  var APP_VERSION = '1.7.0';
   var LS_KEY = 'mj-budget-v1';
   var LS_MEMO_KEY = 'mj-budget-v1-memo';
 
@@ -2056,9 +2056,20 @@ function xlBuild(book) {
 
 </script>
 <script>
+/* v10 — 새 버전이 올라오면 한 번만 새로고침해서 바로 보이게 한다 */
 if ('serviceWorker' in navigator) {
+  var swReloading = false;
+  var swHadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!swHadController) { swHadController = true; return; } /* 첫 설치 때는 새로고침하지 않는다 */
+    if (swReloading) return;
+    swReloading = true;
+    location.reload();
+  });
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+      return reg.update(); /* 캐시에 기대지 않고 새 sw.js 확인 */
+    }).catch(function () {});
   });
 }
 </script>
