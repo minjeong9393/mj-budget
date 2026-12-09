@@ -1,5 +1,5 @@
 /* 민정 가계부 서비스워커 — 앱 셸을 offline 캐시 */
-var CACHE = 'mj-budget-v7';
+var CACHE = 'mj-budget-v8';
 var FILES = [
   './',
   './index.html',

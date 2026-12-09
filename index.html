@@ -1437,7 +1437,7 @@ function xlBuild(book) {
         '<span class="f-k">입금 자산</span><span class="f-v">' +
         (E.toAsset ? '<span class="picked">💠 ' + H.esc(E.toAsset) + '</span>' : '<span class="placeholder">자산 선택</span>') +
         '<span class="chev">' + ICONS.chev + '</span></span></button>';
-    } else {
+    } else if (E.kind === 'out') {
       html += '<button class="field" style="width:100%;background:none" data-act="pick-cat">' +
         '<span class="f-k">분류</span><span class="f-v">' +
         (E.cat ? '<span class="picked">' + ci.emoji + ' ' + H.esc(ci.name) + '</span>' : '<span class="placeholder">분류 선택</span>') +
@@ -1467,9 +1467,8 @@ function xlBuild(book) {
       if (!E.asset) return '출금 자산을 선택하세요';
       if (!E.toAsset) return '입금 자산을 선택하세요';
       if (E.asset === E.toAsset) return '출금·입금 자산이 같습니다';
-    } else {
-      /* 분류만 남긴다 — 새 기록은 분류가 있어야 저장.
-       * 예전에 분류 없이(자산만으로) 저장된 기록을 고칠 때는 그대로 둘 수 있게 둔다. */
+    } else if (E.kind === 'out') {
+      /* 지출은 분류 선택 필수 (예전 미분류 기록 수정 시에만 유지 허용) */
       var uncatBefore = editing && !editing.cat;
       if (!E.cat && !uncatBefore) return '분류를 선택하세요';
     }
@@ -1492,7 +1491,7 @@ function xlBuild(book) {
       /* 수입 형태 — 기프티콘은 건수(+금액), 포인트·현금은 금액만 */
       form: E.kind === 'in' ? (E.form || 'cash') : '',
       count: giftIn ? cnt : 0,
-      cat: E.kind === 'tr' ? '' : E.cat,
+      cat: E.kind === 'out' ? E.cat : (E.kind === 'in' && MODAL.editing && MODAL.editing.kind === 'in' ? (MODAL.editing.cat || '') : ''),
       /* 수입·지출에는 자산을 더 이상 붙이지 않는다. 예전 기록의 자산은 고칠 때도 보존 */
       asset: E.kind === 'tr' ? E.asset : keepAsset,
       toAsset: E.kind === 'tr' ? E.toAsset : '',
