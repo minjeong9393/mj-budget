@@ -1058,6 +1058,10 @@ function xlBuild(book) {
     var ci = catInfo(t.cat);
     var gift = isGift(t);
     var gAmt = giftAmount(t);
+    var fm = t.kind === 'in' ? formOf(t) : '';
+    var showForm = t.kind === 'in' && !t.cat;
+    var rowEmoji = t.kind === 'tr' ? '🔁' : (gift || showForm) ? FORM_EMOJI[fm] : ci.emoji;
+    var rowCat = t.kind === 'tr' ? '이체' : showForm ? FORM_LABEL[fm] : ci.name;
     var amtCls = t.kind === 'in' ? 'in' : t.kind === 'out' ? 'out' : 'tr';
     var sign = t.kind === 'in' ? '+' : t.kind === 'out' ? '-' : '';
     var mid, sub;
@@ -1066,11 +1070,11 @@ function xlBuild(book) {
       sub = H.timeOf(t.ts) + ' · ' + H.esc(t.asset) + ' → ' + H.esc(t.toAsset);
     } else {
       mid = '<div class="memo' + (t.memo ? '' : ' blank') + '">' + (t.memo ? H.esc(t.memo) : '내용 없음') + '</div>';
-      sub = H.timeOf(t.ts) + (t.kind === 'in' ? ' · ' + FORM_LABEL[formOf(t)] : '');
+      sub = H.timeOf(t.ts) + (t.kind === 'in' ? ' · ' + FORM_LABEL[fm] : '');
     }
     return '<button class="tx" data-act="edit-tx" data-id="' + t.id + '">' +
-      '<span class="emoji">' + (t.kind === 'tr' ? '🔁' : gift ? FORM_EMOJI.gift : ci.emoji) + '</span>' +
-      '<span class="mid"><span class="cat">' + (t.kind === 'tr' ? '이체' : H.esc(ci.name)) + '</span>' + mid +
+      '<span class="emoji">' + rowEmoji + '</span>' +
+      '<span class="mid"><span class="cat">' + H.esc(rowCat) + '</span>' + mid +
       '<span class="sub">' + sub + '</span></span>' +
       (gift && gAmt > 0
         ? '<span class="amt ' + amtCls + ' has-sub"><span class="amt-main">' + sign + H.fmt(giftCount(t)) + '건</span>' +
