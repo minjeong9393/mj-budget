@@ -107,19 +107,24 @@ svg { display: block; }
 .summary-bar .v { font-size: 16.5px; font-weight: 800; margin-top: 2px; }
 .summary-bar .v.in { color: var(--blue); }
 .summary-bar .v.out { color: var(--red); }
-/* 수입 형태 줄 — 기프티콘 건수 · 포인트 · 현금 (v1.5.0) */
+/* 수입 형태 줄 — 기프티콘 건수 · 포인트 · 현금 (2줄 정렬) */
 .summary-bar .form-row {
   grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 1fr;
   margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line);
 }
-.summary-bar .form-row .fc { display: flex; align-items: baseline; justify-content: center; gap: 4px; min-width: 0; }
+.summary-bar .form-row .fc {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; min-width: 0; padding: 0 2px;
+}
 .summary-bar .form-row .fc + .fc { border-left: 1px solid var(--line); }
 .summary-bar .form-row .k { font-size: 11.5px; white-space: nowrap; }
 .summary-bar .form-row .v { font-size: 13.5px; margin-top: 0; white-space: nowrap; }
 .summary-bar .form-row .v.in { color: var(--blue); }
+.summary-bar .form-row .fc.gift {
+  flex-direction: row; flex-wrap: wrap; align-items: baseline;
+  column-gap: 4px; row-gap: 1px;
+}
 .summary-bar .form-row .fc.gift .v { color: #b0612c; }
-/* 기프티콘 얼마짜리인지 (v1.6.0) — 건수 아래 한 줄 */
-.summary-bar .form-row .fc.gift { flex-wrap: wrap; row-gap: 1px; }
 .summary-bar .form-row .fc.gift .v-sub {
   flex-basis: 100%; text-align: center; font-size: 11px; font-weight: 700;
   color: #b0612c; margin-top: 0; line-height: 1.2;

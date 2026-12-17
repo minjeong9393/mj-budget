@@ -1,7 +1,7 @@
 /* 민정 가계부 서비스워커 — 앱 셸을 offline 캐시 */
 /* v10: 화면(HTML) 요청은 네트워크 우선 — 새 버전이 바로 반영된다.
  *      이미지·아이콘 같은 정적 파일만 캐시 우선. */
-var CACHE = 'mj-budget-v10';
+var CACHE = 'mj-budget-v11';
 var FILES = [
   './',
   './index.html',
